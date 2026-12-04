@@ -3,8 +3,9 @@
  * `redefineClasses` in every Java debug session. java-debug follows jdtls' build deltas; when
  * jdtls finishes a build on its own (after a save) it reports `BUILD_COMPLETE` and, like IDEA's
  * default "Reload classes after compilation: Ask", we offer the reload. java-analyzer has no
- * build of its own, so its module is built with the IDE's Java build and the changed class
- * files under the compiled outputs are reloaded.
+ * build of its own, so saving a Java source offers that reload too and its module is built with
+ * the IDE's Java build only when the user accepts; the class files that build reported are then
+ * reloaded.
  */
 import {
   call,
@@ -16,10 +17,11 @@ import {
   type DebugSessionId,
   type RequestId,
 } from "@/platform/ipc";
-import { setContext } from "@/platform/context";
+import { getContext, setContext, useContextKeys } from "@/platform/context";
 import { executeAction } from "@/platform/actions";
 import { parseJavaArgs, resolveJavaLaunch } from "@/platform/javaLaunch";
-import { basename } from "@/platform/project";
+import { basename, useProject } from "@/platform/project";
+import { onEditorEvent } from "@/editor/api";
 import { followLaunchBuild } from "@/features/build/store";
 import { workflowSettings } from "@/platform/workflowSettings";
 import {
@@ -35,11 +37,17 @@ import type { MenuItem } from "@/ui/Menu";
 const KEY = "debug.hotswap";
 const JAVA_ANALYZER = "java-analyzer";
 const JAVA_BUILD_SYSTEMS = new Set(["maven", "gradle", "javac"]);
-/** `BUILD_COMPLETE` events of our own build are not worth a prompt. */
+/** Our own builds and reloads (and the saves they make) are not worth a prompt. */
 let quietUntil = 0;
 /** The compile request HotSwap is waiting on, so it can be cancelled. */
 let activeBuild: { request: RequestId; cancelled: boolean } | null = null;
 let reloading = false;
+/** A burst of saves (Save All, format-on-save) asks once. */
+const SAVE_PROMPT_DELAY_MS = 400;
+let savePromptTimer: ReturnType<typeof setTimeout> | null = null;
+const savedJavaFiles = new Set<string>();
+/** Our own saveAll before a reload: those saves are compiled by that reload already. */
+let savingForHotSwap = false;
 
 /** Cancels a running HotSwap compile; the reload is aborted rather than applied to stale classes. */
 export function cancelHotSwapBuild(): void {
@@ -193,10 +201,16 @@ export async function reloadChangedClasses(
   const analyzerFiles = new Map<DebugSessionId, string[]>();
   try {
     if (build) {
+      // A reload of every session saves and compiles pending saves itself; a scoped reload
+      // (one configuration's update) leaves them for their own prompt.
+      if (!built && !configId) savedJavaFiles.clear();
       try {
+        savingForHotSwap = true;
         await maybeEditorService()?.saveAll();
       } catch {
         /* best effort */
+      } finally {
+        savingForHotSwap = false;
       }
       // One build per target: jdtls builds the workspace java-debug follows; java-analyzer
       // sessions build their own module with the IDE's Java build.
@@ -368,7 +382,109 @@ export async function reloadChangedClasses(
   } finally {
     reloading = false;
     quietUntil = Date.now() + 2_000;
+    // Saves made while this reload ran were held back: offer them after its quiet window.
+    if (savedJavaFiles.size) scheduleSavePromptAfterQuiet();
   }
+}
+
+/** java-analyzer has no build of its own: a saved Java source is the moment to offer HotSwap,
+ * like jdtls' `BUILD_COMPLETE` after its own build. The module is compiled when the user accepts
+ * (`ask`) or right away (`always`). */
+function analyzerHotSwapSessions(): DebugSession[] {
+  return hotSwapSessions().filter((s) => s.adapter === JAVA_ANALYZER && !!analyzerTarget(s) && !s.hotSwapNeedsRestart);
+}
+
+/** Whether `path` is under `root`; Windows paths compare case-insensitively. */
+function underRoot(path: string, root: string): boolean {
+  const normalized = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const windows = /^[A-Za-z]:/.test(root);
+  const file = windows ? normalized(path).toLowerCase() : normalized(path);
+  const base = windows ? normalized(root).toLowerCase() : normalized(root);
+  return base === "" || file.startsWith(`${base}/`);
+}
+
+/** Schedules the pending save prompt after `delay`. */
+function scheduleSavePrompt(delay = SAVE_PROMPT_DELAY_MS): void {
+  if (savePromptTimer !== null) clearTimeout(savePromptTimer);
+  savePromptTimer = setTimeout(flushSavedClasses, delay);
+}
+
+/** Waits out the quiet window a build or reload of ours just opened. */
+function scheduleSavePromptAfterQuiet(): void {
+  scheduleSavePrompt(Math.max(SAVE_PROMPT_DELAY_MS, quietUntil - Date.now() + 50));
+}
+
+function flushSavedClasses(): void {
+  savePromptTimer = null;
+  if (!savedJavaFiles.size) return;
+  // A reload in flight schedules again from its finally; ask only once it is done.
+  if (reloading || activeBuild !== null) return;
+  // The update or build that is running schedules again when it ends.
+  if (getContext()["run.applicationUpdating"] || getContext()["build.running"]) return;
+  if (Date.now() < quietUntil) {
+    scheduleSavePromptAfterQuiet();
+    return;
+  }
+  const files = [...savedJavaFiles];
+  savedJavaFiles.clear();
+  if (!analyzerHotSwapSessions().length) return;
+  const policy = workflowSettings().debugger.hotSwapAfterCompile;
+  if (policy === "never") return;
+  const root = useProject.getState().project?.root;
+  const own = root ? files.filter((f) => underRoot(f, root)) : files;
+  if (!own.length) return;
+  if (policy === "always") {
+    void reloadChangedClasses(true);
+    return;
+  }
+  const name = own.length === 1 ? basename(own[0]!) : "";
+  notifications().notify({
+    group: "run",
+    level: "info",
+    key: KEY,
+    title: "Classes changed",
+    body: name
+      ? tx`Reload '${name}' into the running debug session?`
+      : "Reload the changed classes into the running debug session?",
+    actions: [{ label: "Reload", run: () => void reloadChangedClasses(true) }],
+  });
+}
+
+/** Collects a saved Java source for the reload prompt; java-analyzer compiles only on acceptance. */
+function onJavaSourceSaved(path: string): void {
+  if (!/\.java$/i.test(path) || savingForHotSwap || getContext()["run.savingForUpdate"]) return;
+  const policy = workflowSettings().debugger.hotSwapAfterCompile;
+  if (policy === "never" || !analyzerHotSwapSessions().length) return;
+  const root = useProject.getState().project?.root;
+  if (root && !underRoot(path, root)) return;
+  savedJavaFiles.add(path);
+  // A reload, update or build in flight compiles or reloads these files itself: ask when it ends.
+  if (reloading || activeBuild !== null || getContext()["run.applicationUpdating"] || getContext()["build.running"])
+    return;
+  if (Date.now() < quietUntil) scheduleSavePromptAfterQuiet();
+  else scheduleSavePrompt();
+}
+
+/** Offers HotSwap on saves for java-analyzer sessions; java-debug follows jdtls' own builds. */
+export function installAnalyzerSaveHotSwap(): () => void {
+  const off = onEditorEvent((e) => {
+    if (e.type === "docSaved") onJavaSourceSaved(e.path);
+  });
+  // The update or build that held a save back has finished: offer it now.
+  const offContexts = useContextKeys.subscribe((state, previous) => {
+    if (!savedJavaFiles.size) return;
+    const ended = (key: string) => previous[key] === true && state[key] !== true;
+    if (ended("run.applicationUpdating") || ended("build.running")) scheduleSavePromptAfterQuiet();
+  });
+  return () => {
+    off();
+    offContexts();
+    if (savePromptTimer !== null) {
+      clearTimeout(savePromptTimer);
+      savePromptTimer = null;
+    }
+    savedJavaFiles.clear();
+  };
 }
 
 /** Handles a completed user build (`Build Project`, `Build Module`, `Recompile`) for active Java debug sessions. */
