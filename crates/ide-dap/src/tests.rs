@@ -2333,13 +2333,13 @@ async fn hot_swap_needs_an_adapter_that_can_redefine_classes() {
     let h = harness(Script::default());
     let id = h.start(config()).await.unwrap();
     assert!(!h.manager.capabilities(id).unwrap().hot_code_replace);
-    let err = h.manager.redefine_classes(id, None).await.unwrap_err();
+    let err = h.manager.redefine_classes(id, None, None).await.unwrap_err();
     assert_eq!(err.kind, ide_core::error::ErrorKind::Unavailable);
 
     let java = LaunchConfig { adapter: "java-debug".into(), extra_json: None, ..config() };
     let id = h.start(java).await.unwrap();
     assert!(h.manager.capabilities(id).unwrap().hot_code_replace);
-    let result = h.manager.redefine_classes(id, None).await.unwrap();
+    let result = h.manager.redefine_classes(id, None, None).await.unwrap();
     assert_eq!(result, HotSwapResult { changed_classes: vec!["com.x.App".into()], error_message: None });
     match h
         .wait_event(|e| matches!(e, DebugEvent::HotCodeReplace { change_type, .. } if change_type == "BUILD_COMPLETE"))
@@ -2360,12 +2360,16 @@ async fn java_analyzer_hot_swap_passes_the_output_directories() {
     assert!(h.manager.capabilities(id).unwrap().hot_code_replace);
 
     // The adapter finds what changed in these directories itself.
-    h.manager.redefine_classes(id, Some(vec!["/p/app/target/classes".into()])).await.unwrap();
+    h.manager.redefine_classes(id, Some(vec!["/p/app/target/classes".into()]), None).await.unwrap();
     assert_eq!(requests(&h, "redefineClasses").last(), Some(&json!({"outputDirs": ["/p/app/target/classes"]})));
 
     // Without directories it falls back to the ones it recorded when the session started.
-    h.manager.redefine_classes(id, None).await.unwrap();
+    h.manager.redefine_classes(id, None, None).await.unwrap();
     assert_eq!(requests(&h, "redefineClasses").last(), Some(&json!({})));
+
+    // The class files the build wrote are reloaded as they are.
+    h.manager.redefine_classes(id, None, Some(vec!["/p/app/out/A.class".into()])).await.unwrap();
+    assert_eq!(requests(&h, "redefineClasses").last(), Some(&json!({"classFiles": ["/p/app/out/A.class"]})));
 }
 
 #[test]

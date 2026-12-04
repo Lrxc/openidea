@@ -319,6 +319,9 @@ pub struct JavaLaunchInfo {
     /// nothing and none were recorded). java-analyzer's `redefineClasses` reloads the changed
     /// `.class` files under them, since unlike java-debug it has no build deltas to follow.
     pub output_dirs: Vec<String>,
+    /// Class files javac wrote in this build (empty when jdtls or a build tool compiled):
+    /// java-analyzer's `redefineClasses` reloads exactly these instead of scanning for changes.
+    pub written_classes: Vec<String>,
     /// Path list separator of the host that runs the JVM.
     pub path_list_separator: String,
     /// JDK home jdtls compiles the project against.
@@ -1254,6 +1257,7 @@ impl LspManager {
             class_paths: cp.class_paths,
             module_paths: cp.module_paths,
             output_dirs: Vec::new(),
+            written_classes: Vec::new(),
             path_list_separator: if cfg!(windows) { ";" } else { ":" }.into(),
             java_home: java_home.map(Into::into),
             java_exec: None,

@@ -819,3 +819,27 @@ fn leaves_gradle_projects_with_other_compilers_to_gradle() {
         Err(e) => panic!("{e:?}"),
     }
 }
+
+#[test]
+fn generated_sources_compile_their_originating_source() {
+    let root = PathBuf::from("/p");
+    let mut sources = BTreeMap::new();
+    sources.insert(root.join("A.java"), (1, 2));
+    let mut origins = BTreeMap::new();
+    origins.insert(root.join("gen/AImpl.java"), root.join("A.java"));
+    assert_eq!(compile_source(root.join("gen/AImpl.java"), &origins, &sources), Some(root.join("A.java")));
+    // A processor's output may be another processor's input.
+    origins.insert(root.join("gen/B.java"), root.join("gen/AImpl.java"));
+    assert_eq!(compile_source(root.join("gen/B.java"), &origins, &sources), Some(root.join("A.java")));
+    assert_eq!(compile_source(root.join("gen/C.java"), &origins, &sources), None);
+}
+
+#[test]
+fn a_generated_source_without_a_known_origin_is_unattributed() {
+    let root = PathBuf::from("/p");
+    let mut origins = BTreeMap::new();
+    origins.insert(root.join("gen/AImpl.java"), root.join("A.java"));
+    let known = |path: &Path| (path == root.join("A.java").as_path()).then(|| path.to_path_buf());
+    assert_eq!(resolve_generated(&root.join("gen/AImpl.java"), &origins, &known), Some(root.join("A.java")));
+    assert_eq!(resolve_generated(&root.join("gen/Orphan.java"), &origins, &known), None);
+}

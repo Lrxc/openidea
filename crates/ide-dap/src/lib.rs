@@ -2534,6 +2534,7 @@ impl DebugManager {
         &self,
         s: DebugSessionId,
         output_dirs: Option<Vec<String>>,
+        class_files: Option<Vec<String>>,
     ) -> IdeResult<HotSwapResult> {
         let session = self.session(s)?;
         if !HOT_CODE_REPLACE_ADAPTERS.contains(&session.adapter.as_str()) {
@@ -2543,11 +2544,14 @@ impl DebugManager {
             )));
         }
         if session.adapter == adapter::JAVA_ANALYZER {
-            // No `classFiles`: the adapter finds what changed in these directories (or, without
-            // them, in the output directories it recorded when the session started).
-            let args = match output_dirs {
-                Some(dirs) if !dirs.is_empty() => json!({ "outputDirs": dirs }),
-                _ => json!({}),
+            // The class files a build wrote when the caller knows them; else the adapter finds
+            // what changed in these directories (or in the ones it recorded at session start).
+            let args = match class_files {
+                Some(files) if !files.is_empty() => json!({ "classFiles": files }),
+                _ => match output_dirs {
+                    Some(dirs) if !dirs.is_empty() => json!({ "outputDirs": dirs }),
+                    _ => json!({}),
+                },
             };
             let body = session.conn.request_timeout("redefineClasses", args, HOT_SWAP_TIMEOUT).await?;
             return Ok(java_analyzer_hot_swap_result(&body));
