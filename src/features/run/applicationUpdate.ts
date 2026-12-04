@@ -62,7 +62,13 @@ async function updateSpringBoot(config: RunConfig, mode: UpdateMode, debugging: 
   await runUpdateBuild(await call(commands.runApplicationBuild(config, module)));
   const classPaths = parsed.explicitClasspath?.split(info.pathListSeparator) ?? info.classPaths;
   await call(commands.runApplicationPublish(config, classPaths, parsed.mainClass));
-  if (mode === "classes" && debugging && (await executeAction("debug.reloadChangedClasses", { configId: config.id })))
+  // The module was just compiled to the launch outputs: java-analyzer sessions reload those
+  // instead of building again; java-debug sessions still ask jdtls to build its workspace.
+  if (
+    mode === "classes" &&
+    debugging &&
+    (await executeAction("debug.reloadChangedClasses", { configId: config.id, built: true }))
+  )
     return;
   notifications().notify({
     group: "run",
