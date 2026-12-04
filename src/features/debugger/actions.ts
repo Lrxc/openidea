@@ -848,6 +848,9 @@ export function registerDebugActions(): () => void {
             : undefined,
           typeof arg === "object" && arg !== null && "allowBuildErrors" in arg && arg.allowBuildErrors === true,
           typeof arg === "object" && arg !== null && "built" in arg && arg.built === true,
+          typeof arg === "object" && arg !== null && "classFiles" in arg && Array.isArray(arg.classFiles)
+            ? arg.classFiles.filter((file): file is string => typeof file === "string")
+            : undefined,
         ),
     },
     {

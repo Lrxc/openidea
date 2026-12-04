@@ -67,7 +67,11 @@ async function updateSpringBoot(config: RunConfig, mode: UpdateMode, debugging: 
   if (
     mode === "classes" &&
     debugging &&
-    (await executeAction("debug.reloadChangedClasses", { configId: config.id, built: true }))
+    (await executeAction("debug.reloadChangedClasses", {
+      configId: config.id,
+      built: true,
+      classFiles: info.writtenClasses,
+    }))
   )
     return;
   notifications().notify({

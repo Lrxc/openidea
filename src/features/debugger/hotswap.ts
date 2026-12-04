@@ -176,6 +176,7 @@ export async function reloadChangedClasses(
   configId?: string,
   allowBuildErrors = false,
   built = false,
+  classFiles?: string[],
 ): Promise<void> {
   if (reloading) return;
   const sessions = hotSwapSessions().filter((s) => !configId || s.runConfig?.id === configId);
@@ -188,6 +189,8 @@ export async function reloadChangedClasses(
   let buildFailed = false;
   /** The compiled outputs each java-analyzer session reloads its changed class files from. */
   const analyzerDirs = new Map<DebugSessionId, string[]>();
+  /** The class files the build wrote: reloaded as they are, instead of scanning the outputs. */
+  const analyzerFiles = new Map<DebugSessionId, string[]>();
   try {
     if (build) {
       try {
@@ -214,10 +217,13 @@ export async function reloadChangedClasses(
       for (const target of targets.values()) {
         // A build the caller just ran (Update Application, Build Project) already wrote the
         // module's outputs: java-analyzer reloads those without compiling again.
-        if (target.analyzer && built && target.outputDirs.length) {
+        if (target.analyzer && built && (target.outputDirs.length || classFiles?.length)) {
           for (const s of sessions) {
             const own = analyzerTarget(s);
-            if (own?.module === target.module && own.test === target.test) analyzerDirs.set(s.id, target.outputDirs);
+            if (own?.module === target.module && own.test === target.test) {
+              analyzerDirs.set(s.id, target.outputDirs);
+              if (classFiles?.length) analyzerFiles.set(s.id, classFiles);
+            }
           }
           continue;
         }
@@ -246,7 +252,10 @@ export async function reloadChangedClasses(
             status = info.build;
             for (const s of sessions) {
               const own = analyzerTarget(s);
-              if (own?.module === target.module && own.test === target.test) analyzerDirs.set(s.id, info.outputDirs);
+              if (own?.module === target.module && own.test === target.test) {
+                analyzerDirs.set(s.id, info.outputDirs);
+                if (info.writtenClasses.length) analyzerFiles.set(s.id, info.writtenClasses);
+              }
             }
           } else {
             // oxlint-disable-next-line no-await-in-loop -- builds run one target at a time against the shared activeBuild/cancel state; cancellation aborts the whole reload
@@ -321,7 +330,9 @@ export async function reloadChangedClasses(
     for (const s of sessions) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- redefines run in session order; errors and obsolete-session results are aggregated in that order for the notification
-        const r = await call(commands.debugRedefineClasses(s.id, analyzerDirs.get(s.id) ?? null));
+        const r = await call(
+          commands.debugRedefineClasses(s.id, analyzerDirs.get(s.id) ?? null, analyzerFiles.get(s.id) ?? null),
+        );
         r.changedClasses.forEach((c) => changed.add(c));
         if (r.errorMessage) {
           errors.push(r.errorMessage);
