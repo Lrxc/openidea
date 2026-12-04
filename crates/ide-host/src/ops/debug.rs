@@ -892,14 +892,16 @@ pub async fn debug_listen_for_jvm(
 }
 
 /// HotSwap (Reload Changed Classes) in a java-debug or java-analyzer session. java-analyzer
-/// reloads the class files written under `output_dirs`; java-debug takes none.
+/// reloads `class_files` when the build reported them, else the changed files under
+/// `output_dirs`; java-debug takes neither.
 #[command(trust = trusted)]
 pub async fn debug_redefine_classes(
     host: &Host,
     session: DebugSessionId,
     output_dirs: Option<Vec<String>>,
+    class_files: Option<Vec<String>>,
 ) -> IdeResult<HotSwapResult> {
-    host.debugger.redefine_classes(session, output_dirs).await
+    host.debugger.redefine_classes(session, output_dirs, class_files).await
 }
 
 /// The debuggee JVM's loaded classes (instances and shallow bytes), or why they cannot be read.

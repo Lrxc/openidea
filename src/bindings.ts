@@ -657,9 +657,10 @@ export const commands = {
 	debugReadMemory: (session: DebugSessionId, memoryReference: string, offset: number, count: number) => typedError<MemoryBlock, IdeError>(__TAURI_INVOKE("debug_read_memory", { session, memoryReference, offset, count })),
 	/**
 	 *  HotSwap (Reload Changed Classes) in a java-debug or java-analyzer session. java-analyzer
-	 *  reloads the class files written under `output_dirs`; java-debug takes none.
+	 *  reloads `class_files` when the build reported them, else the changed files under
+	 *  `output_dirs`; java-debug takes neither.
 	 */
-	debugRedefineClasses: (session: DebugSessionId, outputDirs: string[] | null) => typedError<HotSwapResult, IdeError>(__TAURI_INVOKE("debug_redefine_classes", { session, outputDirs })),
+	debugRedefineClasses: (session: DebugSessionId, outputDirs: string[] | null, classFiles: string[] | null) => typedError<HotSwapResult, IdeError>(__TAURI_INVOKE("debug_redefine_classes", { session, outputDirs, classFiles })),
 	/**  Replaces all of this window's line breakpoints with `files`. */
 	debugReplaceBreakpoints: (files: { [key in string]: Breakpoint[] }) => typedError<null, IdeError>(__TAURI_INVOKE("debug_replace_breakpoints", { files })),
 	debugResolveVariable: (session: DebugSessionId, variable: Variable_Deserialize) => typedError<Variable_Serialize, IdeError>(__TAURI_INVOKE("debug_resolve_variable", { session, variable })),
@@ -11975,6 +11976,11 @@ export type JavaLaunchInfo = {
 	 *  `.class` files under them, since unlike java-debug it has no build deltas to follow.
 	 */
 	outputDirs: string[],
+	/**
+	 *  Class files javac wrote in this build (empty when jdtls or a build tool compiled):
+	 *  java-analyzer's `redefineClasses` reloads exactly these instead of scanning for changes.
+	 */
+	writtenClasses: string[],
 	/**  Path list separator of the host that runs the JVM. */
 	pathListSeparator: string,
 	/**  JDK home jdtls compiles the project against. */
