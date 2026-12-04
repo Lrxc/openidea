@@ -103,7 +103,7 @@ describe("HotSwap", () => {
     );
     resolveJavaLaunch.mockReset();
     resolveJavaLaunch.mockImplementation(() =>
-      Promise.resolve({ build: "succeeded", outputDirs: ["/p/app/target/classes"] }),
+      Promise.resolve({ build: "succeeded", outputDirs: ["/p/app/target/classes"], writtenClasses: [] }),
     );
     useDebug.setState({ sessions: { 1: session(1, true), 2: session(2, false) }, active: 1 });
     publishContext();
@@ -131,7 +131,7 @@ describe("HotSwap", () => {
     await reloadChangedClasses();
     expect(ipc.javaBuildWorkspace).toHaveBeenCalledWith("/p/app", expect.any(Number));
     expect(ipc.debugRedefineClasses).toHaveBeenCalledTimes(1);
-    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, null);
+    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, null, null);
     expect(notes.at(-1)).toMatchObject({ level: "info", title: "2 classes reloaded" });
   });
 
@@ -156,7 +156,7 @@ describe("HotSwap", () => {
     // java-analyzer has no build of its own: the IDE's Java build compiles the module.
     expect(ipc.javaBuildWorkspace).not.toHaveBeenCalled();
     expect(resolveJavaLaunch).toHaveBeenCalledWith("/p/app", false, "make", expect.any(Number), expect.anything());
-    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, ["/p/app/target/classes"]);
+    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, ["/p/app/target/classes"], null);
   });
 
   it("reuses the outputs a build that just finished wrote, without building again", async () => {
@@ -168,7 +168,14 @@ describe("HotSwap", () => {
     useDebug.setState({ sessions: { 1: s }, active: 1 });
     await reloadChangedClasses(true, undefined, false, true);
     expect(resolveJavaLaunch).not.toHaveBeenCalled();
-    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, ["/p/app/target/classes"]);
+    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, ["/p/app/target/classes"], null);
+  });
+
+  it("reloads the class files a build reported, without scanning its outputs", async () => {
+    useDebug.setState({ sessions: { 1: analyzerSession() }, active: 1 });
+    await reloadChangedClasses(true, undefined, false, true, ["/p/app/out/A.class"]);
+    expect(resolveJavaLaunch).not.toHaveBeenCalled();
+    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, [], ["/p/app/out/A.class"]);
   });
 
   it("limits a configuration update to that configuration's debug session", async () => {
@@ -178,7 +185,7 @@ describe("HotSwap", () => {
     await reloadChangedClasses(false, "tomcat:two");
     expect(ipc.javaBuildWorkspace).not.toHaveBeenCalled();
     expect(ipc.debugRedefineClasses).toHaveBeenCalledTimes(1);
-    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(2, null);
+    expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(2, null, null);
   });
 
   it("does not reload after a cancelled build", async () => {
@@ -205,7 +212,7 @@ describe("HotSwap", () => {
     });
     useDebug.setState({ sessions: { 1: session(1, true) } });
     await reloadChangedClasses();
-    expect(ipc.debugRedefineClasses).toHaveBeenCalledExactlyOnceWith(1, null);
+    expect(ipc.debugRedefineClasses).toHaveBeenCalledExactlyOnceWith(1, null, null);
   });
 
   it("keeps the first request when reloads overlap and stops at the cancelled module", async () => {
@@ -274,7 +281,7 @@ describe("HotSwap", () => {
     expect(ipc.debugRedefineClasses).not.toHaveBeenCalled();
     useDebug.setState({ sessions: { 4: session(4, true) } });
     await reloadChangedClasses(false);
-    expect(ipc.debugRedefineClasses).toHaveBeenCalledExactlyOnceWith(4, null);
+    expect(ipc.debugRedefineClasses).toHaveBeenCalledExactlyOnceWith(4, null, null);
   });
 
   it("does not reload after a failed build", async () => {
@@ -469,7 +476,7 @@ describe("HotSwap", () => {
       });
       ipc.javaBuildWorkspace.mockImplementationOnce(() => ipc.ok("withErrors"));
       notes.at(-1)!.actions![0]!.run();
-      await vi.waitFor(() => expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, null));
+      await vi.waitFor(() => expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, null, null));
       expect(notes.at(-1)).toMatchObject({ level: "info", title: "2 classes reloaded" });
 
       // Non-user-initiated or non-Java builds do not prompt.
@@ -484,7 +491,7 @@ describe("HotSwap", () => {
       ipc.debugRedefineClasses.mockClear();
       vi.spyOn(Date, "now").mockReturnValue(Date.now() + 360_000);
       notifyBuildCompleted({ kind: "build", file: null, system: "gradle", userInitiated: true });
-      await vi.waitFor(() => expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, null));
+      await vi.waitFor(() => expect(ipc.debugRedefineClasses).toHaveBeenCalledWith(1, null, null));
       expect(notes.at(-1)).toMatchObject({ level: "info", title: "2 classes reloaded" });
     } finally {
       off();

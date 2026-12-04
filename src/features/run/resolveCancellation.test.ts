@@ -40,6 +40,7 @@ const info: JavaLaunchInfo = {
   classPaths: ["/p/target/classes"],
   modulePaths: [],
   outputDirs: [],
+  writtenClasses: [],
   pathListSeparator: ":",
   javaHome: null,
   javaExec: "java",
