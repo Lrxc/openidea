@@ -146,7 +146,10 @@ pub(crate) async fn resolve_launch(
                 if build {
                     apply_external_build_result(&mut info, outputs.failure, true);
                 }
-                info.class_paths = outputs.class_paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                let class_dirs: Vec<String> =
+                    outputs.class_paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                info.output_dirs = class_dirs.clone();
+                info.class_paths = class_dirs;
                 apply_library_classpath(&mut info, &scope.root, &scope.settings.project_structure.libraries, test);
                 finish_launch(&mut info, &scope.root, &module, &scope.settings, &model, &data_dir);
                 if cancel.is_cancelled() {
@@ -533,6 +536,7 @@ async fn resolve_launch_without_jdtls(
             if policy != BuildPolicy::NoBuild {
                 info.build = Some(status);
             }
+            info.output_dirs = built.class_dirs.iter().map(|p| p.to_string_lossy().into_owned()).collect();
             class_paths.extend(built.class_dirs.iter().map(|p| p.to_string_lossy().into_owned()));
         }
     }

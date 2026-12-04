@@ -172,7 +172,7 @@ describe("Spring Boot application updates", () => {
   it("compiles and invokes the existing scoped HotSwap action in debug", async () => {
     await updateTomcat(boot, "classes");
     expect(mocks.resolve).toHaveBeenCalledWith("app", false, true, "make", 1, expect.anything());
-    expect(mocks.action).toHaveBeenCalledWith("debug.reloadChangedClasses", { configId: "boot" });
+    expect(mocks.action).toHaveBeenCalledWith("debug.reloadChangedClasses", { configId: "boot", built: true });
   });
   it("explains compiled classes require restart without a debugger", async () => {
     mocks.debug = false;

@@ -39,6 +39,7 @@ const info: JavaLaunchInfo = {
   projectRoot: "/p",
   classPaths: ["/p/target/classes"],
   modulePaths: [],
+  outputDirs: [],
   pathListSeparator: ":",
   javaHome: null,
   javaExec: "java",
