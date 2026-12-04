@@ -126,7 +126,7 @@ Java debugging uses Microsoft java-debug inside jdtls, and Kotlin debugging uses
 - Maven and Gradle configurations that start a JVM (tests, `spring-boot:run`, `bootRun`, `run`): the IDE adds a JDWP agent and attaches when the JVM is ready, while output and the test tree stay in the Run tool window.
 - Any process started elsewhere, with a **Remote JVM Debug** configuration.
 
-**Run › Debugging Actions › Reload Changed Classes** (HotSwap) compiles your edits and reloads them into the running session. Spring Boot and Tomcat configurations also offer **Run › Update Application** (`⌘F10` / `Ctrl+F10`) with the **On 'Update' action** choices.
+**Run › Debugging Actions › Reload Changed Classes** (HotSwap) compiles your edits and reloads them into the running session. It works with the java-analyzer debugger too: modules it debugs are built with the IDE's Java build, whose changed class files are reloaded. Spring Boot and Tomcat configurations also offer **Run › Update Application** (`⌘F10` / `Ctrl+F10`) with the **On 'Update' action** choices.
 
 See [Debugging](/en/guide/debugging).
 
