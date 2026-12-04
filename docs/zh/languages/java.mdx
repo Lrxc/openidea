@@ -124,7 +124,7 @@ Java 调试使用 jdtls 内的 Microsoft java-debug，Kotlin 调试使用 Kotlin
 - 会启动 JVM 的 Maven 和 Gradle 配置（测试、`spring-boot:run`、`bootRun`、`run`）：IDE 会加上 JDWP agent，等 JVM 就绪后自动附加，输出和测试树仍留在运行工具窗口里。
 - 在别处启动的进程：使用 **远程 JVM 调试** 配置。
 
-**运行 › 调试操作 › 重新加载已更改的类**（HotSwap）会编译你的修改并加载到正在运行的会话中。Spring Boot 和 Tomcat 配置还支持 **运行 › 更新应用**（`⌘F10` / `Ctrl+F10`），行为由 **执行“更新”操作时** 选项决定。
+**运行 › 调试操作 › 重新加载已更改的类**（HotSwap）会编译你的修改并加载到正在运行的会话中，java-analyzer 调试器同样支持：它调试的模块由 IDE 的 Java 构建编译，变化的 class 文件会被重新加载。Spring Boot 和 Tomcat 配置还支持 **运行 › 更新应用**（`⌘F10` / `Ctrl+F10`），行为由 **执行“更新”操作时** 选项决定。
 
 另见[调试](/zh/guide/debugging)。
 

@@ -847,6 +847,7 @@ export function registerDebugActions(): () => void {
             ? arg.configId
             : undefined,
           typeof arg === "object" && arg !== null && "allowBuildErrors" in arg && arg.allowBuildErrors === true,
+          typeof arg === "object" && arg !== null && "built" in arg && arg.built === true,
         ),
     },
     {
