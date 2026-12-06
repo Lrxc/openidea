@@ -22,6 +22,8 @@ interface Hint {
   pending?: boolean;
   /** `data-*` attributes saying what the hint answers, for tests and tools. */
   data?: Record<string, string>;
+  /** Show the hint below `pos` (the default is above, flipping when there is no room). */
+  above?: boolean;
 }
 
 const setHint = StateEffect.define<Hint | null>();
@@ -38,7 +40,7 @@ const hintField = StateField.define<Hint | null>({
       h
         ? {
             pos: h.pos,
-            above: true,
+            above: h.above ?? true,
             strictSide: false,
             create: (view) => {
               const dom = document.createElement("div");
@@ -82,11 +84,18 @@ export function showHint(
   view: EditorView,
   content: Hint["content"],
   /** `timeout: null`: the hint stays until an edit, a caret move or Escape. */
-  opts: { pos?: number; tone?: Hint["tone"]; timeout?: number | null; pending?: boolean; data?: Hint["data"] } = {},
+  opts: {
+    pos?: number;
+    tone?: Hint["tone"];
+    timeout?: number | null;
+    pending?: boolean;
+    data?: Hint["data"];
+    above?: boolean;
+  } = {},
 ) {
   const pos = opts.pos ?? view.state.selection.main.head;
   const effects: StateEffect<unknown>[] = [
-    setHint.of({ pos, content, tone: opts.tone ?? "info", pending: opts.pending, data: opts.data }),
+    setHint.of({ pos, content, tone: opts.tone ?? "info", pending: opts.pending, data: opts.data, above: opts.above }),
   ];
   if (!view.state.field(hintField, false)) effects.push(StateEffect.appendConfig.of(hintExtension()));
   view.dispatch({ effects });

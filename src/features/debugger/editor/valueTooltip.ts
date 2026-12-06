@@ -478,7 +478,9 @@ export function valueTooltip(): Extension {
       return {
         pos: expr.from,
         end: expr.to,
-        above: true,
+        // The expanded value tree opens below the expression: keep the hover summary in the same
+        // place, so it does not jump when it expands.
+        above: false,
         create: (view) =>
           valueHint(view, expr.text, value, session.id, 400, {
             // The tree outgrows the hint and may move to the other side of the line, away from the
@@ -494,7 +496,7 @@ export function valueTooltip(): Extension {
 
 function showValueTree(view: EditorView, pos: number, expression: string, value: Variable, session: DebugSessionId) {
   view.dispatch({ effects: closeHoverTooltips });
-  showHint(view, () => pinnedTree(view, expression, value, session), { pos, timeout: null });
+  showHint(view, () => pinnedTree(view, expression, value, session), { pos, timeout: null, above: false });
 }
 
 /** An expanded value tree, closed when its session leaves the stop it was evaluated in. */
@@ -573,6 +575,7 @@ export function selectionValueTooltip(): Extension {
         showHint(this.view, () => valueHint(this.view, expr.text, value, session.id), {
           pos: expr.from,
           timeout: 60_000,
+          above: false,
         });
       }
 
