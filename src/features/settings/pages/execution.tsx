@@ -87,6 +87,19 @@ function BufferRow() {
   );
 }
 
+function StackTraceFolding() {
+  return (
+    <ToggleNumber
+      toggleKey="console.foldStackTraces"
+      numberKey="console.foldStackTracesAfter"
+      label="Fold stack trace longer than"
+      unit="lines"
+      disableWhenOff
+      {...L.foldStackTracesAfter}
+    />
+  );
+}
+
 function FoldPatterns() {
   const [patterns, set] = useSetting<string[]>("console.foldPatterns");
   // Opened as `build.console#<text>` by the console's Fold Lines Like This: add it as a pattern.
@@ -352,6 +365,16 @@ export const EXECUTION_PAGES: PageSpec[] = [
         ],
       },
       { options: [{ kind: "custom", label: "Fold console lines that contain", component: FoldPatterns }] },
+      {
+        options: [
+          {
+            kind: "custom",
+            label: "Fold stack trace longer than",
+            keywords: ["stack trace", "frames", "exception"],
+            component: StackTraceFolding,
+          },
+        ],
+      },
       {
         options: [
           {

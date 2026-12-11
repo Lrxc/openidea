@@ -156,6 +156,10 @@ export interface ConsoleSettingsValid {
   bufferKb: number;
   encoding: string;
   foldPatterns: string[];
+  /** Fold the frames of a long stack trace, as IDEA's Java stack trace folding does. */
+  foldStackTraces: boolean;
+  /** Frames a stack trace shows before the rest fold into `<N folded frames>`. */
+  foldStackTracesAfter: number;
   logColors: LogLevelColorsValid;
 }
 
@@ -300,6 +304,7 @@ export const WORKFLOW_LIMITS = {
   largeFileMb: { min: 1, max: 100_000 },
   incomingCheckInterval: { min: 1, max: 1440 },
   bufferKb: { min: 16, max: 1_048_576 },
+  foldStackTracesAfter: { min: 0, max: 1000 },
   tooltipDelay: { min: 0, max: 10_000 },
   terminationTimeoutMs: { min: 0, max: 600_000 },
   agentTabLimit: { min: 0, max: 1000 },
@@ -419,6 +424,8 @@ export const DEFAULT_WORKFLOW: WorkflowSettings = {
       "at node:internal/",
       "<frozen importlib._bootstrap",
     ],
+    foldStackTraces: true,
+    foldStackTracesAfter: 8,
     logColors: {
       enabled: false,
       error: "var(--ansi-red)",
@@ -653,6 +660,13 @@ export function validateConsole(raw: unknown): ConsoleSettingsValid {
     bufferKb: num(v.bufferKb, d.bufferKb, WORKFLOW_LIMITS.bufferKb, true),
     encoding: nonEmpty(v.encoding, d.encoding),
     foldPatterns: strings(v.foldPatterns, d.foldPatterns),
+    foldStackTraces: bool(v.foldStackTraces, d.foldStackTraces),
+    foldStackTracesAfter: num(
+      v.foldStackTracesAfter,
+      d.foldStackTracesAfter,
+      WORKFLOW_LIMITS.foldStackTracesAfter,
+      true,
+    ),
     logColors: {
       enabled: bool(lc.enabled, dl.enabled),
       error: nonEmpty(lc.error, dl.error),

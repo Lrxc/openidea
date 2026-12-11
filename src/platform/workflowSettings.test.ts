@@ -4,6 +4,16 @@ import { usePlatform } from "./platformInfo";
 import { DEFAULT_WORKFLOW, validateVcs, validateWorkflow } from "./workflowSettings";
 
 describe("validateWorkflow", () => {
+  it("folds stack traces by default and keeps the frame count in range", () => {
+    const consoleSettings = (raw: unknown) => validateWorkflow({ console: raw }).console;
+    expect(consoleSettings({}).foldStackTraces).toBe(true);
+    expect(consoleSettings({}).foldStackTracesAfter).toBe(8);
+    expect(consoleSettings({ foldStackTraces: false }).foldStackTraces).toBe(false);
+    expect(consoleSettings({ foldStackTracesAfter: 20 }).foldStackTracesAfter).toBe(20);
+    expect(consoleSettings({ foldStackTracesAfter: -3 }).foldStackTracesAfter).toBe(0);
+    expect(consoleSettings({ foldStackTracesAfter: "9" }).foldStackTracesAfter).toBe(8);
+  });
+
   it("keeps Rearrange code on save off unless switched on", () => {
     expect(validateWorkflow({}).actionsOnSave).toEqual({ optimizeImports: false, rearrange: false, cleanup: false });
     expect(validateWorkflow({ actionsOnSave: { rearrange: true } }).actionsOnSave.rearrange).toBe(true);

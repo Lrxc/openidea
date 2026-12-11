@@ -190,13 +190,15 @@ export function stepFileLink(links: readonly FileLink[], from: LinkPosition | nu
   return index >= 0 && index < links.length ? index : null;
 }
 
-/** A run of folded lines (Settings › Console › Fold lines that contain). */
+/** A run of folded lines (Settings › Console › Fold lines that contain, or a long stack trace). */
 export interface Fold {
   start: number;
   count: number;
   /** Id of the first folded line (stable across trimming). */
   id: number;
   expanded: boolean;
+  /** What folded the run: console line patterns, or the frames of a stack trace. */
+  kind: "lines" | "frames";
 }
 
 /**
@@ -214,22 +216,78 @@ export function foldLineText(selection: string, line: string | null): string | n
   return text && !/[\r\n]/.test(text) ? text : null;
 }
 
+/** A stack trace frame (`\tat …`), or the `... N more` line a trace elides frames with. */
+const FRAME = /^\s+at \S/;
+const ELIDED = /^\s+\.\.\. \d+ more$/;
+
+function isFrame(line: ConsoleLine): boolean {
+  return line.kind !== "system" && (FRAME.test(line.text) || ELIDED.test(line.text));
+}
+
+/**
+ * IDEA's Java stack trace folding: a run of consecutive frames keeps its first
+ * `after` lines and folds the rest, expanded with `<N folded frames>`.
+ */
+function traceFolds(lines: readonly ConsoleLine[], after: number): Set<number> {
+  const folded = new Set<number>();
+  for (let i = 0; i < lines.length;) {
+    if (!isFrame(lines[i]!)) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < lines.length && isFrame(lines[j]!)) j++;
+    for (let k = i + after; k < j; k++) folded.add(k);
+    i = j;
+  }
+  return folded;
+}
+
 /**
  * Folds runs of consecutive output lines (one or more) that contain one of
- * `patterns`; runs whose first line id is in `expanded` stay open.
+ * `patterns`; runs whose first line id is in `expanded` stay open. With
+ * `framesAfter`, the frames of a stack trace after the first `framesAfter` of
+ * a run fold too, as IDEA does; pattern folds never span them.
  */
 export function foldRows(
   lines: readonly ConsoleLine[],
   patterns: readonly string[],
   expanded: ReadonlySet<number>,
+  framesAfter: number | null = null,
 ): DisplayRow[] {
   const rows: DisplayRow[] = [];
   const matches = (l: ConsoleLine) => l.kind !== "system" && patterns.some((p) => l.text.includes(p));
+  const trace = framesAfter === null ? null : traceFolds(lines, framesAfter);
   for (let i = 0; i < lines.length;) {
+    if (trace?.has(i)) {
+      let j = i + 1;
+      while (j < lines.length && trace.has(j)) j++;
+      const fold: Fold = {
+        start: i,
+        count: j - i,
+        id: lines[i]!.id,
+        expanded: expanded.has(lines[i]!.id),
+        kind: "frames",
+      };
+      if (!fold.expanded) rows.push({ kind: "fold", fold });
+      else {
+        // The placeholder sits on its own line, like IDEA's `<N folded frames>`.
+        rows.push({ kind: "line", index: i, fold });
+        for (let k = i + 1; k < j; k++) rows.push({ kind: "line", index: k });
+      }
+      i = j;
+      continue;
+    }
     if (patterns.length && matches(lines[i]!)) {
       let j = i + 1;
-      while (j < lines.length && matches(lines[j]!)) j++;
-      const fold: Fold = { start: i, count: j - i, id: lines[i]!.id, expanded: expanded.has(lines[i]!.id) };
+      while (j < lines.length && !trace?.has(j) && matches(lines[j]!)) j++;
+      const fold: Fold = {
+        start: i,
+        count: j - i,
+        id: lines[i]!.id,
+        expanded: expanded.has(lines[i]!.id),
+        kind: "lines",
+      };
       const prev = rows[rows.length - 1];
       if (prev?.kind === "line") prev.fold = fold;
       else if (fold.expanded) {
@@ -334,6 +392,8 @@ export function ConsoleView({
   const togglePaused = () =>
     setPaused((p) => (p ? null : model.lines.map((l, i, all) => (i === all.length - 1 ? copyLine(l) : l))));
   const patterns = useWorkflowSettings((s) => s.console.foldPatterns);
+  const foldStackTraces = useWorkflowSettings((s) => s.console.foldStackTraces);
+  const foldStackTracesAfter = useWorkflowSettings((s) => s.console.foldStackTracesAfter);
   const logColors = useWorkflowSettings((s) => s.console.logColors);
   const consoleRules = compileConsoleRules(useConsoleRules((s) => s.providers));
   const consoleLinks = compileConsoleLinks(useConsoleLinks((s) => s.providers));
@@ -367,7 +427,10 @@ export function ConsoleView({
   const revealing = useRef(false);
   const lastScrollTop = useRef(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` marks in-place appends to `lines`
-  const folded = useMemo(() => foldRows(lines, patterns, expanded), [lines, version, patterns, expanded]);
+  const folded = useMemo(
+    () => foldRows(lines, patterns, expanded, foldStackTraces ? foldStackTracesAfter : null),
+    [lines, version, patterns, expanded, foldStackTraces, foldStackTracesAfter],
+  );
   // Pending input continues the open line (a prompt), or starts a row of its own.
   const lastRow = folded[folded.length - 1];
   const inputInline =
@@ -775,6 +838,14 @@ export function ConsoleView({
       <span className={styles.inputCaret} aria-hidden />
     </span>
   );
+  const foldLabel = (fold: Fold) =>
+    fold.kind === "frames"
+      ? fold.count === 1
+        ? tx`<${fold.count} folded frame>`
+        : tx`<${fold.count} folded frames>`
+      : fold.count === 1
+        ? tx`<${fold.count} internal line>`
+        : tx`<${fold.count} internal lines>`;
   const foldButton = (fold: Fold, attached: boolean) =>
     fold.expanded ? (
       <button
@@ -798,7 +869,7 @@ export function ConsoleView({
         aria-expanded={false}
         onClick={() => toggleFold(fold.id)}
       >
-        {`${attached ? " " : ""}${fold.count === 1 ? tx`<${fold.count} internal line>` : tx`<${fold.count} internal lines>`}`}
+        {`${attached ? " " : ""}${foldLabel(fold)}`}
       </button>
     );
 
